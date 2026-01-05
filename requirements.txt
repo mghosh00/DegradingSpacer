@@ -1,0 +1,9 @@
+setuptools~=80.9.0
+numpy~=1.26.4
+matplotlib~=3.10.5
+pandas~=2.1.1
+scipy~=1.11.3
+Pillow~=10.1.0
+numba
+minpack-numba
+jupyter

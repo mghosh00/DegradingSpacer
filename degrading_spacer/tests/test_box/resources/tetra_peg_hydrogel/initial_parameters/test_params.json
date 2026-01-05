@@ -1,0 +1,43 @@
+{
+  "comp": {
+    "delta_t": 1.0,
+    "N_time": 10
+  },
+  "phys": {
+    "sigma_plus": 2,
+    "T": 300,
+    "chi": [
+      3, 4
+    ],
+    "k": 5,
+    "h": 6,
+    "r_deg": 0.5,
+    "const_law": "NH"
+  },
+  "ics": {
+    "dimensions": [
+      7, 8, 9
+    ],
+    "rho_0": 0.6,
+    "G_0": 10
+  },
+  "plotting": {
+    "figsize": [
+      11, 12
+    ],
+    "nrows": 2,
+    "xlabel": "test t label",
+    "outputs": [
+      "zeta",
+      "G"
+    ],
+    "colours": [
+      "darkviolet",
+      "darkgoldenrod"
+    ],
+    "ylabels": [
+      "$\\zeta$",
+      "$G$"
+    ]
+  }
+}
