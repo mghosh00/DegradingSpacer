@@ -33,8 +33,8 @@ p_and_b = False
 # num_lines = N_time / 1
 num_lines = 20 if params["comp"]["N_time"] > 20 else params["comp"]["N_time"]
 
-short_quants = ["phi_w", "phi_m", "eta_J", "phi_n", "p", "G", "eta_R", "eta_Theta", "sigma_RR"]
-num_quants_solving = 11
+short_quants = ["eta_w", "phi_m", "eta_J", "phi_n", "p", "G", "eta_R", "mu_w", "sigma_RR"]
+num_quants_solving = 7
 num_quants_plotting = len(short_quants)
 # Whether to save data or not
 saving = [True] * num_quants_plotting

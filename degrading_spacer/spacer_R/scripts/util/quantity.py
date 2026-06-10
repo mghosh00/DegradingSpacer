@@ -131,10 +131,11 @@ class Quantity:
         :param f: The function
         :return: The numpy arrays for the coordinates and function
         """
-        mesh_array = self.XX
-        if isinstance(f, np.ndarray):
-            f_array = f
+        if self.XX is None:
+            mesh_array = _mesh if isinstance(_mesh, np.ndarray) else np.array(_mesh.coordinates())
+            f_array = f if isinstance(f, np.ndarray) else f.compute_vertex_values(_mesh)
         else:
+            mesh_array = self.XX
             f_array = np.zeros_like(mesh_array)
             for i in range(self.XX.shape[0]):
                 for j in range(self.XX.shape[1]):
@@ -194,13 +195,14 @@ class Quantity:
         :return: The mesh array and f array to be plotted.
         """
         full_mesh, full_f = self.fenics_to_numpy(self._mesh, self.f)
-        num_X, num_R = self.XX.shape[1], self.XX.shape[0]
         if X_fixed is None:
             if R_fixed is None:
                 if plot_coord == "r" and self.plotting_f is not None:
                     return self.plotting_mesh, self.plotting_f
                 else:
                     return full_mesh, full_f
+        num_X, num_R = self.XX.shape[1], self.XX.shape[0]
+        if X_fixed is None:
             R_index = int(R_fixed * num_R)
             return np.linspace(0, 1, num_X), full_f[:, R_index]
         if R_fixed is None:

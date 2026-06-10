@@ -194,7 +194,7 @@ class Simulation:
         self.alpha_hat = Constant(alpha_hat)
 
         # Initial axial stretch (can be worked out from boundary and initial conditions)
-        lambda_X0 = scipy.optimize.fsolve(Simulation.lambda_X0_RHS, np.array([1.0]), (alpha_hat))[0]
+        lambda_X0 = (alpha_hat + 1) ** (-1/3)
         self.lambda_X0 = Constant(float(lambda_X0))
 
         # Degradation of network parameters
@@ -245,12 +245,6 @@ class Simulation:
         self.initialise_quantities()
         self.assign_boundary_conditions()
 
-    @staticmethod
-    def lambda_X0_RHS(_x, *args):
-        _lambda_X0 = float(_x[0])
-        _alpha_hat = args[0]
-        return _lambda_X0 ** 3 + _alpha_hat * _lambda_X0 ** 2 - 1
-
     def assign_mu_w_ext(self):
         """If we wish the external chemical potential to match the initial chemical potential
         in the gel, then we use this method to calculate this potential and assign it.
@@ -283,8 +277,8 @@ class Simulation:
         P1 = FiniteElement("CG", self.mesh.ufl_cell(), 1)
         P0 = FiniteElement("R", self.mesh.ufl_cell(), 0)
 
-        # For vars phi_w, phi_m, zeta, eta_J, p, eta_R, eta_Theta, r, sigma_RR, sigma_TT, eta_X
-        element = MixedElement([P1, P1, P1, P1, P1, P1, P1, P1, P1, P1, P0])
+        # For vars eta_w, phi_m, zeta, u_r, p, mu_w, lambda_X
+        element = MixedElement([P1, P1, P1, P1, P1, P1, P0])
         self.V = FunctionSpace(self.mesh, element)
 
     def initialise_timesteps(self):
@@ -355,27 +349,26 @@ class Simulation:
         Define the solutions of the problem as quantities and set up the initial conditions.
         """
 
-        phi_w = Quantity("$\\phi_{w}$", "Blues", 0, self.mesh)
+        eta_w = Quantity("$\\phi_{w}$", "Blues", 0, self.mesh, log=True)
         phi_m = Quantity("$\\phi_{m}$", "Reds", 1, self.mesh)
         zeta = Quantity("$\\zeta$", "BuPu", 2, self.mesh)
-        eta_J = Quantity("$J$", "Greens", 3, self.mesh, log=True)
+        u_r = Quantity("$u_r$", "inferno", 3, self.mesh)
         p = Quantity("$p$", "Oranges", 4, self.mesh)
-        eta_R = Quantity("$\\lambda_{R}$", "viridis", 5, self.mesh, log=True)
-        eta_Theta = Quantity("$\\lambda_{\\Theta}$", "cividis", 6, self.mesh, log=True)
-        # Potentially need r too for boundary conditions
-        r = Quantity("$r$", "inferno", 7, self.mesh)
-        sigma_RR = Quantity("$\\sigma_{RR}$", "plasma", 8, self.mesh)
-        sigma_TT = Quantity("$\\sigma_{\\Theta\\Theta}$", "plasma_r", 9, self.mesh)
+        mu_w = Quantity("$\\mu_w$", "YlOrBr", 5, self.mesh)
         # These quantities are just for plotting purposes
-        phi_n = Quantity("$\\phi_{n}$", "RdPu", 10, self.mesh)
-        G = Quantity("$G(\\zeta)$", "Purples", 11, self.mesh)
-        mu_w = Quantity("$\\mu_w$", "YlOrBr", 12, self.mesh)
+        eta_J = Quantity("$J$", "Greens", 6, self.mesh, log=True)
+        eta_R = Quantity("$\\lambda_{R}$", "viridis", 7, self.mesh, log=True)
+        eta_Theta = Quantity("$\\lambda_{\\Theta}$", "cividis", 8, self.mesh, log=True)
+        sigma_RR = Quantity("$\\sigma_{RR}$", "plasma", 9, self.mesh)
+        sigma_TT = Quantity("$\\sigma_{\\Theta\\Theta}$", "plasma_r", 10, self.mesh)
+        phi_n = Quantity("$\\phi_{n}$", "RdPu", 11, self.mesh)
+        G = Quantity("$G(\\zeta)$", "Purples", 12, self.mesh)
         mu_m = Quantity("$\\mu_m$", "Greys", 13, self.mesh)
-        self.quantities = {"phi_w": phi_w, "phi_m": phi_m, "zeta": zeta, "eta_J": eta_J, "p": p, "eta_R": eta_R,
-                           "eta_Theta": eta_Theta, "r": r, "sigma_RR": sigma_RR, "sigma_TT": sigma_TT,
-                           "phi_n": phi_n, "G": G, "mu_w": mu_w, "mu_m": mu_m}
+        self.quantities = {"eta_w": eta_w, "phi_m": phi_m, "zeta": zeta, "u_r": u_r, "p": p, "mu_w": mu_w,
+                           "eta_R": eta_R, "eta_Theta": eta_Theta, "sigma_RR": sigma_RR, "sigma_TT": sigma_TT,
+                           "eta_J": eta_J, "phi_n": phi_n, "G": G, "mu_m": mu_m}
         q_names_plotting = list(self.quantities.keys())
-        q_names_solving = q_names_plotting[:-4] + ["eta_X"]
+        q_names_solving = q_names_plotting[:6] + ["eta_X"]
         # Set up the functions from the joint space
         test_functions = TestFunctions(self.V)
         self.test_fn_dict = {q_names_solving[i]: test_functions[i] for i in range(self.num_quants)}
@@ -398,10 +391,14 @@ class Simulation:
 
             # Associate functions with "f" values (used in plotting/recording)
             self.quantities[q_name].f = f_tuple[i]
+        eta_J.f = np.full(self.N_R + 1, 0)
+        eta_R.f = np.full(self.N_R + 1, -1/2 * np.log(self.lambda_X0_num))
+        eta_Theta.f = np.full(self.N_R + 1, -1/2 * np.log(self.lambda_X0_num))
+        sigma_RR.f = np.full(self.N_R + 1, 0)
+        sigma_TT.f = np.full(self.N_R + 1, 0)
         phi_n.f = np.full(self.N_R + 1, self.phi_n0_num)
         # G is initially spatially uniform
         G.f = np.full(self.N_R + 1, 1)
-        mu_w.f = np.full(self.N_R + 1, np.nan)
         mu_m.f = np.full(self.N_R + 1, np.nan)
 
     def create_initial_conditions(self):
@@ -409,11 +406,13 @@ class Simulation:
 
         :return: A FEniCS function containing the initial conditions.
         """
-        # ICs for phi_w, phi_m, zeta, eta_J, p, eta_R, eta_Theta, r, sigma_RR, sigma_TT, eta_X
-        ics = ("1 - phi_n0 - phi_m0", "phi_m0", "0.0", "0.0", "1 / lambda_X0 - 1", "-eta_X0 / 2",
-               "-eta_X0 / 2", "x[0]", "0.0", "0.0", "eta_X0")
-        return Expression(ics, degree=1, phi_n0=self.phi_n0, phi_m0=self.phi_m0, lambda_X0=self.lambda_X0,
-                          eta_X0=Constant(np.log(self.lambda_X0_num)))
+        eta_w0 = np.log(1 - self.phi_n0_num - self.phi_m0_num)
+        p_0 = (self.alpha_hat_num + 1) ** (1/3) - 1
+        lambda_T0 = (self.alpha_hat_num + 1) ** (1/6)
+        # ICs for eta_w, phi_m, zeta, u_r, p, mu_w, eta_X
+        ics = ("eta_w0", "phi_m0", "0.0", "x[0] * (lambda_T0 - 1)", "p_0", "mu_w0", "eta_X0")
+        return Expression(ics, degree=1, eta_w0=eta_w0, phi_m0=self.phi_m0, lambda_T0=lambda_T0,
+                          p_0=Constant(p_0), mu_w0=self.mu_w_ext, eta_X0=Constant(np.log(self.lambda_X0_num)))
 
     def compute_G(self, _zeta):
         """Computes G as a function of the degradation state.
@@ -463,64 +462,6 @@ class Simulation:
         denominator = pow(beta, 2) * (1 - pow(self.P_infinity_0_num, 4))
         return factor1 * factor2 / denominator
 
-    @staticmethod
-    def phi_w_fn(_x, *args):
-        _phi_w = float(_x[0])
-        _G, _G_0_hat, _phi_n0, _f_vol, _lambda_X = args[0], args[1], args[2], args[3], args[4]
-        _alpha_hat, _chi_0, _mu_w_ext = args[5], args[6], args[7]
-        _C_w_deg, _netw_mix = args[8], args[9]
-        _v_hat_num, _gamma_num, _zeta, _N_num = args[10], args[11], args[12], args[13]
-        eq = (- _mu_w_ext + _G_0_hat * _G * (1 - _phi_w) / (_phi_n0 - _f_vol) * (_lambda_X ** 2 - 1)
-              + _G_0_hat * _alpha_hat * _lambda_X + np.log(_phi_w) + (1 - _phi_w) * (1 + _chi_0 * (1 - _phi_w)))
-        if _C_w_deg:
-            eq += _v_hat_num / (2 * _gamma_num) * (1 - _zeta) ** 2
-        if _netw_mix:
-            eq -= (1 - _phi_w) / _N_num
-        return np.array([eq], dtype=float)
-
-    def get_phi_w_bc(self, _zeta, _eta_X, _phi_w_old):
-        """Finds the value of phi_w at a point given zeta.
-
-        :param _zeta: The full degradation profile.
-        :param _eta_X: The current value of eta_X.
-        :param _phi_w_old: The last value of phi_w at the given point. To be used as initial
-                           guess in the solver.
-        :param _left: Whether we are on the left or right of the domain.
-        :return: The value of the water volume fraction at x.
-        """
-        _, zeta_arr = self.fenics_to_numpy(_zeta)
-        zeta_point = float(zeta_arr[-1])
-        G = self.compute_G(zeta_point)
-        f_vol = self.compute_f_vol(zeta_point)
-        eta_X = float(_eta_X(0.0))
-        lambda_X = np.exp(eta_X)
-        phi_w = scipy.optimize.fsolve(Simulation.phi_w_fn, np.array([_phi_w_old]),
-                                      args=(G, self.G_0_hat_num, self.phi_n0_num, f_vol, lambda_X,
-                                            self.alpha_hat_num, self.chi_0_num, self.mu_w_ext_num,
-                                            self.C_w_deg, self.network_mixing,
-                                            self.v_hat_num, self.gamma_num, zeta_point, self.N_num))[0]
-        return float(phi_w)
-
-    def get_eta_R_bc(self, _zeta, _eta_X, _phi_w_ext):
-        """Finds the boundary condition on eta_R at the external boundary (representing
-        no radial stress on the external boundary).
-
-        :param _zeta: The current degradation profile.
-        :param _eta_X: The current value of eta_X.
-        :param _phi_w_ext: The current value of phi_w on the external boundary.
-        :return: The value of eta_R on the external boundary.
-        """
-        _, zeta_arr = self.fenics_to_numpy(_zeta)
-        zeta_point = float(zeta_arr[-1])
-        G = self.compute_G(zeta_point)
-        f_vol = self.compute_f_vol(zeta_point)
-        eta_X = float(_eta_X(0.0))
-        lambda_X = np.exp(eta_X)
-        eta_R = 1/2 * np.log(lambda_X ** 2 +
-                             self.alpha_hat_num * lambda_X * (self.phi_n0_num - f_vol) / (1 - _phi_w_ext) / G)
-        print("eta_R:", eta_R)
-        return eta_R
-
     def assign_boundary_conditions(self):
         """Assign the boundary conditions of the simulation to each function.
         """
@@ -535,27 +476,17 @@ class Simulation:
         self.ds = Measure('ds', domain=self.mesh, subdomain_data=self.markers)
         bcs = []
 
-        # Water matching external chemical potential
-        zeta = self.quantities["zeta"]
-        phi_w_ext = self.get_phi_w_bc(zeta.f, Constant(np.log(self.lambda_X0_num)),
-                                      1 - self.phi_n0_num - self.phi_m0_num)
-        print("phi_w_ext:", phi_w_ext)
-        bc_outer_phi_w = DirichletBC(self.V.sub(0), phi_w_ext, self.markers, 2)
-        bcs.append(bc_outer_phi_w)
-
         # No monomer outside domain
         bc_outer_phi_m = DirichletBC(self.V.sub(1), 0.0, self.markers, 2)
         bcs.append(bc_outer_phi_m)
 
-        # No radial stress at external boundary
-        # bc_outer_eta_R = DirichletBC(self.V.sub(5), 1.0, self.markers, 2)
-        # bcs.append(bc_outer_eta_R)
-        bc_outer_sigma_RR = DirichletBC(self.V.sub(8), 0.0, self.markers, 2)
-        bcs.append(bc_outer_sigma_RR)
+        # Fixed centre line condition on u_r
+        bc_centre_u_r = DirichletBC(self.V.sub(3), 0.0, self.markers, 1)
+        bcs.append(bc_centre_u_r)
 
-        # Fixed centre line condition on r
-        bc_centre_r = DirichletBC(self.V.sub(7), 0.0, self.markers, 1)
-        bcs.append(bc_centre_r)
+        # Water matching external chemical potential
+        bc_outer_mu_w = DirichletBC(self.V.sub(5), self.mu_w_ext_num, self.markers, 2)
+        bcs.append(bc_outer_mu_w)
 
         self.bcs = bcs
 
@@ -589,14 +520,16 @@ class Simulation:
         """
         return np.exp(_eta_Theta_arr[-1])
 
-    def calculate_m(self, _phi_w, _eta_J):
+    def calculate_m(self, _eta_w, _phi_m, _zeta):
         """Calculates the (dimensionless) mass of the hydrogel at a specific timepoint.
 
-        :param _phi_w: The water volume fraction.
-        :param _eta_J: The log-Jacobian.
+        :param _eta_w: The log-water volume fraction.
+        :param _phi_m: The monomer volume fraction.
+        :param _zeta: The degradation state.
         :return: The mass of the gel.
         """
-        m = 2 / self.rho_0 * assemble(self.R * (_phi_w * self.rho_w + (1 - _phi_w) * self.rho_p) * exp(_eta_J) * dx)
+        J = (self.phi_n0 - self.compute_f_vol(_zeta)) / (1 - exp(_eta_w) - _phi_m)
+        m = 2 / self.rho_0 * assemble(self.R * (exp(_eta_w) * self.rho_w + (1 - exp(_eta_w)) * self.rho_p) * J * dx)
         return float(m)
 
     def prepare_figure(self, short_quants, nrows, ncols):
@@ -628,45 +561,44 @@ class Simulation:
         :return: The weak form object.
         """
         qs = self.quantities
-        phi_w, phi_m, zeta, eta_J, p, eta_R, eta_Theta, r, sigma_RR, sigma_TT = (qs["phi_w"], qs["phi_m"], qs["zeta"],
-                                                                                 qs["eta_J"], qs["p"], qs["eta_R"],
-                                                                                 qs["eta_Theta"], qs["r"],
-                                                                                 qs["sigma_RR"], qs["sigma_TT"])
+        eta_w, phi_m, zeta, u_r, p, mu_w = qs["eta_w"], qs["phi_m"], qs["zeta"], qs["u_r"], qs["p"], qs["mu_w"]
+
         # Retrieve eta_X
-        eta_X, eta_X_v = self.fn_dict["eta_X"], self.test_fn_dict["eta_X"]
+        eta_X, eta_X_v, eta_X_old = self.fn_dict["eta_X"], self.test_fn_dict["eta_X"], self.old_fn_dict["eta_X"]
 
         # Network volume fraction
-        phi_n = 1 - phi_w.u - phi_m.u
-
-        # define the time derivatives
-        dphi_w_dt = (phi_w.u - phi_w.u_old) / self.delta_t
-        dphi_m_dt = (phi_m.u - phi_m.u_old) / self.delta_t
-        dzeta_dt = (zeta.u - zeta.u_old) / self.delta_t
-        deta_J_dt = (eta_J.u - eta_J.u_old) / self.delta_t
+        phi_n = 1 - exp(eta_w.u) - phi_m.u
+        phi_n_old = 1 - exp(eta_w.u_old) - phi_m.u_old
 
         # Shear modulus and volume loss fraction
         G = self.compute_G(zeta.u)
         dG_dzeta = self.compute_dG_dzeta(zeta.u)
         f_vol = self.compute_f_vol(zeta.u)
         df_vol_dzeta = self.compute_df_vol_dzeta(zeta.u)
-        _eta_J = eta_X + eta_R.u + eta_Theta.u
+
+        # Stretches and Jacobian
+        lambda_R = u_r.u.dx(0) + 1
+        lambda_R_old = u_r.u_old.dx(0) + 1
+        lambda_Theta = u_r.u / self.R + 1
+        lambda_Theta_old = u_r.u_old / self.R + 1
+        J = exp(eta_X) * lambda_R * lambda_Theta
+        _J = (self.phi_n0 - f_vol) / phi_n
+
+        # Define the time derivatives
+        deta_w_dt = (eta_w.u - eta_w.u_old) / self.delta_t
+        dphi_m_dt = (phi_m.u - phi_m.u_old) / self.delta_t
+        dzeta_dt = (zeta.u - zeta.u_old) / self.delta_t
+        dJ_dt = (exp(eta_X) * lambda_R * lambda_Theta - exp(eta_X_old) * lambda_R_old * lambda_Theta_old) / self.delta_t
 
         # Find intermediate expressions for the derivatives of chemical potentials
-        phi_w_dmu_w_dR = (phi_w.u * self.G_0_hat * p.u.dx(0) + (1 - phi_w.u) * phi_w.u.dx(0)
-                          - 2 * self.chi_0 * phi_w.u * (1 - phi_w.u) * phi_w.u.dx(0)
-                          - self.v_hat * phi_w.u * phi_m.u.dx(0))
-        if self.C_w_deg:
-            # coupled term from degradation free energy
-            phi_w_dmu_w_dR = phi_w_dmu_w_dR - phi_w.u * self.v_hat / self.gamma * (1 - zeta.u) * zeta.u.dx(0)
-        if self.network_mixing:
-            # mixing term for network volume fraction phi_n = 1 - phi_w - phi_m
-            phi_w_dmu_w_dR = phi_w_dmu_w_dR + phi_w.u / self.N * (phi_w.u.dx(0) + phi_m.u.dx(0))
+        phi_w_dmu_w_dR = (exp(eta_w.u) * self.G_0_hat * p.u.dx(0) + (1 - exp(eta_w.u)) * exp(eta_w.u).dx(0)
+                          - 2 * self.chi_0 * exp(eta_w.u) * (1 - exp(eta_w.u)) * exp(eta_w.u).dx(0)
+                          - self.v_hat * exp(eta_w.u) * phi_m.u.dx(0))
+        phi_w_dmu_w_dR = exp(eta_w.u) * mu_w.u.dx(0)
+
         phi_m_dmu_m_dR = (phi_m.u * self.G_0_hat * p.u.dx(0) / self.v_hat + (1 - phi_m.u) * phi_m.u.dx(0)
-                          - self.chi_0 / self.v_hat * phi_m.u * (1 - 2 * phi_w.u) * phi_w.u.dx(0)
-                          - phi_m.u * phi_w.u.dx(0) / self.v_hat)
-        if self.network_mixing:
-            # mixing term for network volume fraction phi_n = 1 - phi_w - phi_m
-            phi_m_dmu_m_dR = phi_m_dmu_m_dR + phi_m.u / (self.N * self.v_hat) * (phi_w.u.dx(0) + phi_m.u.dx(0))
+                          - self.chi_0 / self.v_hat * phi_m.u * (1 - 2 * exp(eta_w.u)) * exp(eta_w.u).dx(0)
+                          - phi_m.u * exp(eta_w.u).dx(0) / self.v_hat)
 
         """
         Define the weak form
@@ -678,84 +610,50 @@ class Simulation:
         #               phi_n * df_vol_dzeta * dzeta_dt * phi_w.u) * phi_w.v +
         #              (self.R * exp(2 * (self.eta_X_const + eta_Theta.u)) * pow(phi_n, 3) *
         #               phi_w_dmu_w_dR / self.Da_w * phi_w.v.dx(0))) * dx
-        # Fun_phi_w = (self.R * (dphi_w_dt * exp(eta_J.u) + deta_J_dt * exp(eta_J.u) * phi_w.u) * phi_w.v +
-        #              self.R * exp(2 * (eta_X + eta_Theta.u) - eta_J.u) * phi_w_dmu_w_dR / self.Da_w * phi_w.v.dx(0)) * dx
-        Fun_phi_w = self.R * (dphi_w_dt * phi_w.v + phi_w.u.dx(0) * phi_w.v.dx(0) / self.Da_w) * dx
+        Fun_mu_w = (self.R * (deta_w_dt * exp(eta_w.u) * J + dJ_dt * exp(eta_w.u)) * mu_w.v +
+                    self.R * exp(eta_X) * lambda_Theta / lambda_R * phi_w_dmu_w_dR / self.Da_w * mu_w.v.dx(0)) * dx
+        # Fun_mu_w = self.R * (deta_w_dt * exp(eta_w.u) * eta_w.v + eta_w.u.dx(0) * exp(eta_w.u) * eta_w.v.dx(0) / self.Da_w) * dx
 
         # Weak form for the phi_m equation
         if p_and_b:
             Fun_phi_m = phi_m.u * phi_m.v * dx
         else:
-            # Fun_phi_m = (self.R * (dphi_m_dt * exp(eta_J.u) + deta_J_dt * exp(eta_J.u) * phi_m.u - df_vol_dzeta * dzeta_dt) * phi_m.v +
-            #              self.R * exp(2 * (eta_X + eta_Theta.u) - eta_J.u) * phi_m_dmu_m_dR / self.Da_m * phi_m.v.dx(0)) * dx
-            Fun_phi_m = self.R * (dphi_m_dt * phi_m.v + phi_m.u.dx(0) * phi_m.v.dx(0) / self.Da_m) * dx
+            Fun_phi_m = (self.R * (dphi_m_dt * J + dJ_dt * phi_m.u - df_vol_dzeta * dzeta_dt) * phi_m.v +
+                         self.R * exp(eta_X) * lambda_Theta / lambda_R * phi_m_dmu_m_dR / self.Da_m * phi_m.v.dx(0)) * dx
+            # Fun_phi_m = self.R * (dphi_m_dt * phi_m.v + phi_m.u.dx(0) * phi_m.v.dx(0) / self.Da_m) * dx
 
         # Weak form for the zeta equation
         if self.deg:
-            if self.C_w_deg:
-                Fun_zeta = self.R * (dzeta_dt - (1 - zeta.u) * eta_J.u * phi_w.u +
-                            self.gamma * self.v_hat * (ln(phi_m.u + self.log_tol) + 1) * df_vol_dzeta +
-                            self.gamma * self.G_0_hat * dG_dzeta / 2 * (exp(2 * eta_X) + exp(2 * eta_R.u) + exp(2 * eta_Theta.u) - 3 - 2 * ln(_J + self.log_tol))) * zeta.v * dx
-            else:
-                Fun_zeta = self.R * (dzeta_dt - 1 + zeta.u +
-                            self.gamma * self.v_hat * (ln(phi_m.u + self.log_tol) + 1) * df_vol_dzeta +
-                            self.gamma * self.G_0_hat * dG_dzeta / 2 * (exp(2 * eta_X) + exp(2 * eta_R.u) + exp(2 * eta_Theta.u) - 3 - 2 * eta_J.u)) * zeta.v * dx
-            if self.network_mixing:
-                Fun_zeta = Fun_zeta - self.gamma / self.N * (ln(1 - phi_w.u - phi_m.u) + 1) * df_vol_dzeta * self.R * zeta.v * dx
+            # Fun_zeta = self.R * (dzeta_dt - 1 + zeta.u +
+            #                      self.gamma * self.v_hat * (ln(phi_m.u + self.log_tol) + 1) * df_vol_dzeta +
+            #                      self.gamma * self.G_0_hat * dG_dzeta / 2 * (exp(2 * eta_X) + pow(lambda_R, 2) +
+            #                                                                  pow(lambda_Theta, 2) - 3 - 2 * ln(J + self.log_tol))) * zeta.v * dx
+            Fun_zeta = self.R * (dzeta_dt - 1 + zeta.u) * zeta.v * dx
         else:
             Fun_zeta = dzeta_dt * zeta.v * dx
 
-        # Weak form for the pressure (Lagrange multiplier)
-        Fun_p = self.R * (exp(_eta_J) * phi_n - self.phi_n0 + f_vol) * p.v * dx
-        # Fun_eta_J = (eta_J.u - 1) * eta_J.v * dx
-        # Fun_p = self.R * (p.u - 1) * p.v * dx
-
-        # Weak form for the Jacobian (sort of Lagrange multiplier)
-        Fun_eta_J = self.R * (eta_J.u - _eta_J) * eta_J.v * dx
-        # Fun_p = (p.u + self.alpha_hat) * p.v * dx
-
         # Weak form for the radial coordinate
-        # eta_X_squared = 1 - phi_w.u - phi_m.u + (self.phi_n0 - f_vol) / G * (p.u + self.alpha_hat * eta_X)
-        # Fun_eta_R = self.R * (eta_R.u * (eta_X_squared - phi_n * pow(eta_Theta.u, 2)) * eta_R.v -
-        #                              r.u * (phi_n * pow(eta_R.u, 2) -  eta_X_squared) * eta_R.v.dx(0)) * dx
-        # Fun_eta_R = (self.R * (r.u.dx(0) * (G * phi_n * (1 - pow(r.u / self.R, 2)) / (self.phi_n0 - f_vol) +
-        #                                        p.u) * r.v +
-        #                          r.u * (G * phi_n * (1 - pow(r.u.dx(0), 2)) / (self.phi_n0 - f_vol) +
-        #                                 p.u) * r.v.dx(0)) * dx +
-        #                 self.R * r.u * (G * phi_n / (self.phi_n0 - f_vol) * (pow(r.u.dx(0), 2) - 1)
-        #                                 - p.u) * r.v * self.ds(2))
-        # Fun_eta_Theta = (eta_Theta.u - 1) * eta_Theta.v * dx
-        # Fun_r = self.R * (r.u - self.R) * r.v * dx
-        # Fun_r = (self.R * exp(eta_R.u) * sigma_TT.u * r.v
-        #          + exp(eta_Theta.u) * self.R * sigma_RR.u * (self.R * r.v).dx(0)) * dx
-        Fun_r = (r.u.dx(0) * (G * phi_n / (self.phi_n0 - f_vol) * (1 - exp(2 * eta_Theta.u)) + p.u) * r.v -
-                 r.u * (G * phi_n / (self.phi_n0 - f_vol) * (exp(2 * eta_R.u) - 1) - p.u) * r.v.dx(0)) * dx
+        Fun_u_r = ((G * (lambda_Theta - 1 / lambda_Theta) - exp(eta_X) * p.u * lambda_R) * u_r.v +
+                   self.R * (G * (lambda_R - 1 / lambda_R) - exp(eta_X) * p.u * lambda_Theta) * u_r.v.dx(0)) * dx
+        # Fun_r = (self.R - r.u) * r.v * dx
 
-        # Weak form for the azimuthal stretch
-        Fun_eta_Theta = (self.R * exp(eta_Theta.u) - r.u) * eta_Theta.v * dx
+        # Weak form for the pressure (Lagrange multiplier)
+        Fun_p = self.R * (J * phi_n - self.phi_n0 + f_vol) * p.v * dx
+        # Fun_eta_J = (eta_J.u - 1) * eta_J.v * dx
+        # Fun_p = self.R * (p.u + 1 - 1 / self.lambda_X0) * p.v * dx
 
-        # Weak form for the radial stretch
-        Fun_eta_R = self.R * (exp(eta_R.u) - r.u.dx(0)) * eta_R.v * dx
-        # Fun_eta_R = (exp(eta_R.u) - 1) * eta_R.v * dx
-
-        # Weak form for the radial stress
-        Fun_sigma_RR = self.R * (G * phi_n * (exp(2 * eta_R.u) - 1)
-                                 - (p.u + sigma_RR.u) * (self.phi_n0 - f_vol)) * sigma_RR.v * dx
-        # Fun_sigma_RR = self.R * sigma_RR.u * sigma_RR.v * dx
-
-        # Weak form for the hoop stress
-        Fun_sigma_TT = self.R * (G * phi_n * (exp(2 * eta_Theta.u) - 1)
-                                 - (p.u + sigma_TT.u) * (self.phi_n0 - f_vol)) * sigma_TT.v * dx
-        # Fun_sigma_TT = self.R * sigma_TT.u * sigma_TT.v * dx
+        # Weak form for the water chemical potential (algebraic constraint)
+        Fun_eta_w = self.R * (mu_w.u - self.G_0_hat * p.u - eta_w.u -
+                              (1 - exp(eta_w.u)) * (1 + self.chi_0 * (1 - exp(eta_w.u))) + self.v_hat * phi_m.u) * eta_w.v * dx
+        # Fun_eta_w = self.R * (mu_w.u - self.mu_w_ext) * mu_w.v * dx
 
         # Weak form for the axial stretch (integral constraint)
-        Fun_eta_X = (G - (self.alpha_hat + G) * exp(2 * eta_X)
-                     + p.u * (self.phi_n0 - f_vol) / phi_n) * eta_X_v * dx
-        # Fun_eta_X = (exp(eta_X) - 1.0) * eta_X_v * dx
+        Fun_eta_X = self.R * (G - (self.alpha_hat + G) * exp(2 * eta_X)
+                              + p.u * J) * eta_X_v * dx
+        # Fun_eta_X = self.R * (exp(eta_X) - 1.0) * eta_X_v * dx
 
         # Combining the weak forms
-        Fun = (Fun_phi_w + Fun_phi_m + Fun_zeta + Fun_eta_J + Fun_p + Fun_eta_R + Fun_eta_Theta + Fun_r
-               + Fun_sigma_RR + Fun_sigma_TT + Fun_eta_X)
+        Fun = Fun_mu_w + Fun_phi_m + Fun_zeta + Fun_u_r + Fun_p + Fun_eta_w + Fun_eta_X
         return Fun
 
     def solve(self, t1_solns: dict = None, p_and_b: bool = False):
@@ -764,18 +662,17 @@ class Simulation:
 
         # Get quantities and set up some lists
         qs = self.quantities
-        phi_w, phi_m, zeta, eta_J, p, eta_R, eta_Theta, r, sigma_RR, sigma_TT, phi_n, G, mu_w, mu_m = (qs["phi_w"], qs["phi_m"],
-                                                                                                         qs["zeta"], qs["eta_J"], qs["p"],
-                                                                                                         qs["eta_R"], qs["eta_Theta"],
-                                                                                                         qs["r"], qs["sigma_RR"], qs["sigma_TT"],
-                                                                                                         qs["phi_n"], qs["G"],
-                                                                                                         qs["mu_w"], qs["mu_m"])
+        eta_w, phi_m, zeta, u_r, p, mu_w, eta_J, eta_R, eta_Theta, sigma_RR, sigma_TT, phi_n, G, mu_m = (qs["eta_w"], qs["phi_m"],
+                                                                                                         qs["zeta"], qs["u_r"], qs["p"],
+                                                                                                         qs["mu_w"], qs["eta_J"],
+                                                                                                         qs["eta_R"], qs["eta_Theta"], qs["sigma_RR"],
+                                                                                                         qs["sigma_TT"], qs["phi_n"],
+                                                                                                         qs["G"], qs["mu_m"])
         t_list = [float(self.t(0.0))]
         # Lists of averages to record (phi_w_avg, phi_m_avg, eta_J_avg, G_avg)
-        avgs_dict = {"phi_w": [phi_w.get_average()], "phi_m": [phi_m.get_average()],
+        avgs_dict = {"phi_w": [eta_w.get_average()], "phi_m": [phi_m.get_average()],
                      "J": [eta_J.get_average()], "G": [G.get_average()]}
-        phi_w_ext_list = [self.get_phi_w_bc(zeta.f, Constant(np.log(self.lambda_X0_num)),
-                                            1 - self.phi_n0_num - self.phi_m0_num)]
+        phi_w_ext_list = [1 - self.phi_n0_num - self.phi_m0_num]
         a_list = [1 / np.sqrt(self.lambda_X0_num)]
         lambda_X_list = [self.lambda_X0_num]
         m_list = [1.0]
@@ -801,12 +698,23 @@ class Simulation:
 
             # Solve
             solver.solve()
-            phi_w.f, phi_m.f, zeta.f, eta_J.f, p.f, eta_R.f, eta_Theta.f, r.f, sigma_RR.f, sigma_TT.f, eta_X_f = self.w.split(deepcopy=True)
-            _, phi_w_arr, phi_m_arr, eta_J_arr, zeta_arr, eta_Theta_arr, eta_R_arr = self.fenics_to_numpy(phi_w.f, phi_m.f, eta_J.f,
-                                                                                                          zeta.f, eta_Theta.f, eta_R.f)
+            eta_w.f, phi_m.f, zeta.f, u_r.f, p.f, mu_w.f, eta_X_f = self.w.split(deepcopy=True)
+            _, eta_w_arr, phi_m_arr, zeta_arr, u_r_arr, p_arr = self.fenics_to_numpy(eta_w.f, phi_m.f, zeta.f,
+                                                                                     u_r.f, p.f)
 
-            error_J = np.exp(eta_J_arr) * (1 - phi_w_arr - phi_m_arr) - self.phi_n0_num + self.compute_f_vol(zeta_arr)
+            # Record all other variables
+            phi_n.f = 1 - np.exp(eta_w_arr) - phi_m_arr
+            eta_J.f = np.log((self.phi_n0_num - self.compute_f_vol(zeta_arr)) / phi_n.f)
+            eta_R.f = np.log(np.gradient(u_r_arr, self.R_arr) + 1)
+            eta_Theta.f = np.log(u_r_arr / self.R_arr + 1)
+            eta_J_stretches = float(eta_X_f(0.0)) + eta_R.f + eta_Theta.f
+            error_J = eta_J.f - eta_J_stretches
             print(error_J[400:410])
+            G_arr = self.compute_G(zeta_arr)
+            G.f = G_arr
+            sigma_RR.f = G_arr * np.exp(-eta_J.f) * (np.exp(2 * eta_R.f) - 1) - p_arr
+            sigma_TT.f = G_arr * np.exp(-eta_J.f) * (np.exp(2 * eta_Theta.f) - 1) - p_arr
+            mu_w.f, mu_m.f = self.calculate_mus(np.exp(eta_w_arr), phi_m.f, p.f, zeta.f)
 
             # Update some variables
             self.t.tau += self.delta_tau
@@ -815,17 +723,13 @@ class Simulation:
             delta_t_fl = t_list[-1] - t_list[-2]
 
             # Record some response variables
-            a_list.append(self.calculate_a(eta_Theta_arr))
+            phi_w_ext_list.append(np.exp(eta_w_arr)[-1])
+            a_list.append(self.calculate_a(eta_Theta.f))
             lambda_X_list.append(np.exp(float(eta_X_f(0.0))))
-            m_list.append(self.calculate_m(phi_w.f, eta_J.f))
-
-            phi_n.f = 1 - phi_w_arr - phi_m_arr
-            G_arr = self.compute_G(zeta_arr)
-            G.f = G_arr
-            mu_w.f, mu_m.f = self.calculate_mus(phi_w.f, phi_m.f, p.f, zeta.f)
+            m_list.append(self.calculate_m(eta_w.f, phi_m.f, zeta.f))
 
             # Record various averages
-            avgs_dict["phi_w"].append(phi_w.get_average())
+            avgs_dict["phi_w"].append(eta_w.get_average())
             avgs_dict["phi_m"].append(phi_m.get_average())
             avgs_dict["J"].append(eta_J.get_average())
             avgs_dict["G"].append(G.get_average())
@@ -833,12 +737,12 @@ class Simulation:
             self.w_old.assign(self.w)
 
             # Change coordinates onto the fixed domain for plotting
-            (phi_w.plotting_f, phi_m.plotting_f, zeta.plotting_f,
+            (eta_w.plotting_f, phi_m.plotting_f, zeta.plotting_f,
              eta_J.plotting_f, p.plotting_f, eta_R.plotting_f,
-             eta_Theta.plotting_f, r.plotting_f, sigma_RR.plotting_f,
+             eta_Theta.plotting_f, u_r.plotting_f, sigma_RR.plotting_f,
              sigma_TT.plotting_f, phi_n.plotting_f, G.plotting_f,
-             mu_w.plotting_f, mu_m.plotting_f) = self.R_t_to_r_t(eta_Theta_arr, phi_w, phi_m, zeta, eta_J, p,
-                                                                 eta_R, eta_Theta, r, sigma_RR, sigma_TT,
+             mu_w.plotting_f, mu_m.plotting_f) = self.R_t_to_r_t(eta_Theta.f, eta_w, phi_m, zeta, eta_J, p,
+                                                                 eta_R, eta_Theta, u_r, sigma_RR, sigma_TT,
                                                                  phi_n, G, mu_w, mu_m)
 
             # plot at the current timepoint if needed
@@ -849,20 +753,11 @@ class Simulation:
                 Quantity.plot_quantities(self.plotting_quants, self.norm, self.t_fl, self.saving,
                                          plot_coord=self.plot_coord)
                 break
-            if phi_w_ext_list[-1] > 1.0:
+            if np.exp(eta_w_arr)[-1] > 1.0:
                 print("Water fraction has reached 1 on the outer boundary, exiting...")
                 Quantity.plot_quantities(self.plotting_quants, self.norm, self.t_fl, self.saving,
                                          plot_coord=self.plot_coord)
                 break
-
-            # Update boundary conditions
-            phi_w_ext = self.get_phi_w_bc(zeta.f, eta_X_f, phi_w_ext_list[-1])
-            phi_w_ext_list.append(phi_w_ext)
-            bc_ext_phi_w = DirichletBC(self.V.sub(0), phi_w_ext, self.markers, 2)
-            self.bcs[0] = bc_ext_phi_w
-            # bc_ext_eta_R = DirichletBC(self.V.sub(5),
-            #                               self.get_eta_R_bc(zeta.f, eta_X_f, phi_w_ext), self.markers, 2)
-            # self.bcs[2] = bc_ext_eta_R
 
             if (n + 1) % self.plotting_freq == 0:
                 Quantity.plot_quantities(self.plotting_quants, self.norm, self.t_fl, self.saving,
