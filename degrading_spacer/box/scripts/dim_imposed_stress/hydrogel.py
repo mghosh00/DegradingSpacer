@@ -23,7 +23,7 @@ k': First-order rate constant for \\zeta. Controls rate of degradation.
 
 G and f have the following additional parameters embedded into their definitions:
 
-\\rho_{0}: Reference connectivity of hydrogel network.
+\\beta_{0}: Reference connectivity of hydrogel network.
 r_{\\mathrm{deg}}: Proportion of inter-PEG bonds that are cleavable.
 G_{0}: Initial/reference shear modulus.
 
@@ -74,15 +74,16 @@ class Hydrogel:
         self.h = _params["phys"]["h"] # This multiplies with k to give the first-order degradation rate
         self.r_deg = _params["phys"]["r_deg"] # Proportion of inter-PEG bonds which are cleavable
         self.const_law = _params["phys"]["const_law"] # String representing which constitutive law we use
-        self.mu_eff = _params["phys"]["mu_eff"] # Effective chemical potential (difference between hydrogel and p-r fat)
+        self.mu_eff = np.nan # Effective chemical potential (difference between hydrogel and p-r fat)
+        # Note that mu_eff is unknown and must be solved for
 
         # Initial conditions
         self.w_0, self.d_0, self.h_0 = tuple(_params["ics"]["dimensions"])
-        self.rho_0 = _params["ics"]["rho_0"] # Initial connectivity of network
+        self.beta_0 = _params["ics"]["beta_0"] # Initial connectivity of network
         self.zeta_0 = 0 # Initial state of degradation
-        self.G_0 = _params["ics"]["G_0"] # Initial shear modulus
+        self.G_0 = _params["ics"]["G_0"] # Initial shear modulus wrt hydrated volume
         self.delta = _params["ics"]["delta"] # Initial separation of prostate and rectum (thickness of perirectal fat)
-        self.phi_p0 = np.nan # Initial polymer fraction. This is unknown and must be solved for.
+        self.phi_p0 = _params["ics"]["phi_p0"] # Initial polymer fraction.
         self.lambda_ex_0 = np.nan # Initial elastic strain of the material. This is unknown and must be solved for.
 
         self.soln_df = pd.DataFrame()
@@ -101,13 +102,13 @@ class Hydrogel:
         self.ylabels = _params["plotting"]["ylabels"] # A list of latex y labels
         self.num_plots = len(self.outputs)
 
-    def rho(self, _zeta: float) -> float:
+    def beta(self, _zeta: float) -> float:
         """Calculates the connectivity given the current degradation state, _zeta.
 
         :param _zeta: The current state of degradation.
         :return: The average connectivity of the network.
         """
-        return self.rho_0 * (1 - self.r_deg + (1 - _zeta) * self.r_deg)
+        return self.beta_0 * (1 - self.r_deg + (1 - _zeta) * self.r_deg)
 
     def G(self, _zeta: float):
         """Calculates the shear modulus given the current degradation state. This
@@ -162,7 +163,7 @@ class Hydrogel:
         :return: The current hydrostatic pressure.
         """
         if self.const_law == "NH":
-            _Pi = self.G(_zeta) * _phi_p ** (1 / 3) / _lambda_ex
+            _Pi = self.G(_zeta) * (_phi_p / self.phi_p0) ** (1 / 3) * (1 / _lambda_ex - 1)
         else:
             raise ValueError(f"Constitutive law '{self.const_law}' not implemented.")
         return _Pi
@@ -185,8 +186,13 @@ class Hydrogel:
         :return: The coupled effects due to polymer mass loss to the driving force.
         """
         term1 = self.Pi(_zeta, _lambda_ex, _phi_p)
+        phi_hat = _phi_p / self.phi_p0
         if self.const_law == 'NH':
-            term2 = self.G(_zeta) / (6 * _phi_p) * (_lambda_ex ** 2 + 2 / _lambda_ex - 9)
+            # term2 = self.G(_zeta) / (6 * _phi_p) * (_lambda_ex ** 2 + 2 / _lambda_ex - 9)
+            I_1e = _lambda_ex ** 2 + 2 / _lambda_ex
+            term2a = -self.G(_zeta) / 3 * phi_hat ** (1/3) * (I_1e - 3)
+            term2b = self.G(_zeta) / 2 * (phi_hat ** (-2/3) * (I_1e - 3) - 3)
+            term2 = term2a + term2b
         else:
             raise ValueError(f"Constitutive law {self.const_law} not implemented")
         term3a = - self.k_B * self.T / self.v * (1 - _phi_p)
@@ -203,10 +209,14 @@ class Hydrogel:
         :param _phi_p: The current polymer fraction.
         :return: The coupled effects due to change in network structure to the driving force.
         """
+        phi_hat = _phi_p / self.phi_p0
         if self.const_law == 'NH':
-            inner = _lambda_ex ** 2 + 2 / _lambda_ex
-            term1 = self.G(_zeta) / 2 * inner * (1 - _phi_p) * self.df_dzeta(_zeta)
-            term2 = - (1 - self.f(_zeta)) * self.dG_dzeta(_zeta) / (2 * _phi_p) * (inner - 3)
+            I_1e = _lambda_ex ** 2 + 2 / _lambda_ex
+            # term1 = self.G(_zeta) / 2 * I_1e * (1 - _phi_p) * self.df_dzeta(_zeta)
+            term1 = (self.G(_zeta) * self.phi_p0 ** (2/3) / 2 * (I_1e - 3) *
+                     (_phi_p ** (-2/3) - _phi_p ** (1/3)) * self.df_dzeta(_zeta))
+            # term2 = - (1 - self.f(_zeta)) * self.dG_dzeta(_zeta) / (2 * _phi_p) * (I_1e - 3)
+            term2 = - (1 - self.f(_zeta)) * self.dG_dzeta(_zeta) / 2 * (phi_hat ** (-2/3) * (I_1e - 3) - 3)
         else:
             raise ValueError(f"Constitutive law '{self.const_law}' not implemented.")
         return self.k * (term1 + term2)
@@ -231,14 +241,15 @@ class Hydrogel:
         elif _sigma_type == "G":
             _sigma = _alpha * _G
         elif _sigma_type == "w":
-            if np.isnan(_phi_p0):
-                _w = _w_0 # the initial width
-            else:
-                _w = (_phi_p0 * (1 - _f) / _phi_p) ** (1/3) * _lambda_ex / _lambda_ex_0 * _w_0
+            _w = (_phi_p0 * (1 - _f) / _phi_p) ** (1/3) * _lambda_ex / _lambda_ex_0 * _w_0
             _sigma = _alpha * _w
-        eqn1 = _phi_p ** (1 / 3) * (_lambda_ex ** 2 - 1 / _lambda_ex) - _sigma / _G
-        eqn2 = (_k_B_T / _v / _G * (np.log(1 - _phi_p) + _phi_p + (_chi_1 - _chi_2) * _phi_p ** 2 + 2 * _chi_2 * _phi_p ** 3)
-                + _phi_p ** (1 / 3) / _lambda_ex + _mu_eff / _v / _G)
+        phi_hat = _phi_p / _phi_p0
+        eqn1 = phi_hat ** (1 / 3) * (_lambda_ex ** 2 - 1 / _lambda_ex) - _sigma / _G
+        if not np.isnan(_mu_eff):
+            eqn2 = (_k_B_T / _v / _G * (np.log(1 - _phi_p) + _phi_p + (_chi_1 - _chi_2) * _phi_p ** 2 + 2 * _chi_2 * _phi_p ** 3)
+                    + phi_hat ** (1 / 3) * (1 / _lambda_ex - 1) + _mu_eff / _v / _G)
+        else:
+            eqn2 = _phi_p - _phi_p0
         return [eqn1, eqn2]
 
     def calculate_lambda_phi_p(self, _zeta: float, _lambda_ex_guess: float,
@@ -308,8 +319,11 @@ class Hydrogel:
             lambda_ex_list.append(lambda_ex)
             phi_p_list.append(phi_p)
             if n == 0:
-                # The initial polymer fraction
-                self.phi_p0 = phi_p
+                # The effective chemical potential
+                dpsi_mix_dC = self.k_B * self.T * (np.log(1 - self.phi_p0) + self.phi_p0 +
+                                                   (self.chi_1 - self.chi_2) * self.phi_p0 ** 2 +
+                                                   2 * self.chi_2 * self.phi_p0 ** 3)
+                self.mu_eff = - self.Pi(zeta_old, lambda_ex, self.phi_p0) * self.v - dpsi_mix_dC
                 # The initial elastic strain
                 self.lambda_ex_0 = lambda_ex
             zeta_list.append(zeta)
@@ -341,7 +355,9 @@ class Hydrogel:
         # Shear modulus
         self.add_soln("G", self.G(zeta))
         # Effective shear modulus
-        self.add_soln("G_s", self.soln_df["G"] * phi_p ** (1 / 3))
+        self.add_soln("G_s", self.soln_df["G"] * (phi_p / self.phi_p0) ** (1 / 3))
+        # Hydrostatic pressure
+        self.add_soln("Pi", self.Pi(zeta, lambda_ex, phi_p))
         # Volume loss ratio
         self.add_soln("f_vol", self.f(zeta) * self.phi_p0)
         # Concentration of water
@@ -355,7 +371,7 @@ class Hydrogel:
         self.add_soln("d", self.d_0 * self.soln_df["J"] ** (1 / 3) * (lambda_ex / self.lambda_ex_0) ** (- 1 / 2))
         self.add_soln("h", self.h_0 * self.soln_df["J"] ** (1 / 3) * (lambda_ex / self.lambda_ex_0) ** (- 1 / 2))
         # Evolution of stress (should return sigma_plus if sigma is constant)
-        self.add_soln("sigma", self.soln_df["G"] * phi_p ** (1 / 3) * (lambda_ex ** 2 - 1 / lambda_ex))
+        self.add_soln("sigma", self.soln_df["G"] * (phi_p / self.phi_p0) ** (1 / 3) * (lambda_ex ** 2 - 1 / lambda_ex))
         # Save data
         if not os.path.exists(self.data_path):
             os.makedirs(self.data_path)
