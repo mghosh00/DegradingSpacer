@@ -44,6 +44,7 @@ class Quantity:
         self.ax = None
         self._bcs = []
         self.df = None
+        self.cylinder_df = None
         self._log = log
         self.XX = None
         self.RR = None
@@ -88,6 +89,19 @@ class Quantity:
         """
         self.df = pd.DataFrame({"x": x_array})
 
+    def initialise_dataframe_2D(self, X_array: np.array, R_array: np.array):
+        """Initialises the dataframe (storing the time history of the quantity)
+        with the X-coordinate and R-coordinate. This is to save reading and writing to a .csv
+        every timestep.
+
+        :param X_array: initial X-coordinates.
+        :param R_array: initial R-coordinates.
+        """
+        self.cylinder_df = pd.DataFrame(columns=["X", "R"])
+        num_X, num_R = len(X_array), len(R_array)
+        self.cylinder_df["X"] = np.repeat(X_array, num_R)
+        self.cylinder_df["R"] = np.tile(R_array, num_X)
+
     def interpolate(self):
         """If there is a valid expression, interpolate this onto the function space.
         """
@@ -131,7 +145,7 @@ class Quantity:
         :param f: The function
         :return: The numpy arrays for the coordinates and function
         """
-        if self.XX is None:
+        if self.XX is None or isinstance(f, np.ndarray):
             mesh_array = _mesh if isinstance(_mesh, np.ndarray) else np.array(_mesh.coordinates())
             f_array = f if isinstance(f, np.ndarray) else f.compute_vertex_values(_mesh)
         else:
@@ -140,7 +154,7 @@ class Quantity:
             for i in range(self.XX.shape[0]):
                 for j in range(self.XX.shape[1]):
                     f_array[i, j] = f(self.XX[i, j], self.RR[i, j])
-        return mesh_array, f_array.T
+        return mesh_array, f_array
 
     def get_average(self):
         """Calculates the average value of the quantity across the domain.
@@ -153,13 +167,14 @@ class Quantity:
         return np.mean(q_array)
 
     def plot(self, norm: mpl.colors.Normalize, time: float,
-             save_data: bool = False, plot_coord: str = 'xi',
+             save_data: bool = False, save_2D: bool = False, plot_coord: str = 'xi',
              label: str = None, X_fixed: float = None, R_fixed: float = None):
         """Plots the curve at the current timepoint (dictated by the col_val).
 
         :param norm: A normalising function for the colorscale.
         :param time: A float for the current timepoint.
         :param save_data: Whether we save the data or not.
+        :param save_2D: Whether we save the 2D data or not.
         :param plot_coord: Which spatial coordinate we use to plot (xi, r or R).
         :param label: Whether the plot should have a label.
         :param X_fixed: The fixed X-value for the plot (if we plot in R only).
@@ -179,6 +194,10 @@ class Quantity:
                 df = pd.concat([new_df, self.df], ignore_index=True)
                 df[plot_coord] = mesh_array
             self.df[time] = f_array
+        if save_2D:
+            mesh_array, f_2D = self.fenics_to_numpy(self._mesh, self.f)
+            f_2D_flattened = f_2D.flatten()
+            self.cylinder_df[time] = f_2D_flattened
         if self.ax:
             line = self.ax.plot(mesh_array, f_array, color=self.cmap(norm(time)),
                                 label=label)
@@ -201,7 +220,7 @@ class Quantity:
                     return self.plotting_mesh, self.plotting_f
                 else:
                     return full_mesh, full_f
-        num_X, num_R = self.XX.shape[1], self.XX.shape[0]
+        num_X, num_R = self.XX.shape[0], self.XX.shape[1]
         if X_fixed is None:
             R_index = int(R_fixed * num_R)
             return np.linspace(0, 1, num_X), full_f[:, R_index]
@@ -225,7 +244,7 @@ class Quantity:
 
     @staticmethod
     def plot_quantities(quantities, norm: mpl.colors.Normalize,
-                        time: float, save_list: list[bool] = None,
+                        time: float, save_list: list[bool] = None, save_2D_list: list[bool] = None,
                         plot_coord: str = 'xi', X_fixed: float = None,
                         R_fixed: float = None):
         """Plots multiple quantities at the given time.
@@ -234,28 +253,30 @@ class Quantity:
         :param norm: The norm to be applied.
         :param time: The current timepoint.
         :param save_list: Whether we save (choice for each quantity).
+        :param save_2D_list: Whether we save the 2D data.
         :param plot_coord: Which spatial coordinate we use to plot (xi, x or X).
         """
         lines = []
-        if save_list:
-            for i, quantity in enumerate(quantities):
-                line = quantity.plot(norm, time, save_list[i],
-                                     plot_coord=plot_coord, X_fixed=X_fixed, R_fixed=R_fixed)
-                lines.append(line)
-        else:
-            for i, quantity in enumerate(quantities):
-                line = quantity.plot(norm, time,
-                                     plot_coord=plot_coord, X_fixed=X_fixed, R_fixed=R_fixed)
-                lines.append(line)
+        save_list = [False] * len(quantities) if save_list is None else save_list
+        save_2D_list = [False] * len(quantities) if save_2D_list is None else save_2D_list
+
+        for i, quantity in enumerate(quantities):
+            line = quantity.plot(norm, time, save_list[i], save_2D_list[i],
+                                 plot_coord=plot_coord, X_fixed=X_fixed, R_fixed=R_fixed)
+            lines.append(line)
+
         return lines
 
     @staticmethod
-    def write_to_csv(quantities, saving: list[bool], filenames: list[str]):
+    def write_to_csv(quantities, saving: list[bool], filenames: list[str], df_2D: bool = False):
         """Writes the df of each quantity to a .csv file.
         """
         for i in range(len(quantities)):
             if saving[i]:
-                quantities[i].df.to_csv(filenames[i])
+                if df_2D:
+                    quantities[i].cylinder_df.to_csv(filenames[i])
+                else:
+                    quantities[i].df.to_csv(filenames[i])
 
     def add_bc(self, bc):
         """Stores a boundary condition in the bcs list.

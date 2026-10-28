@@ -15,7 +15,7 @@ from degrading_spacer.box.scripts import solve_hydrogel
 Reading in our parameters
 """
 trial = "tetra_peg_hydrogel"
-sub_trial = "NH_stretch"
+sub_trial = "spacer_R_comparison"
 middle_path = f"{trial}/{sub_trial}"
 param_file = open(f"resources/{middle_path}/params.json")
 params = json.load(param_file)
@@ -30,8 +30,8 @@ alpha_list = [0, -1000, -5000, -10000, -50000, -100000]
 # alpha_list = np.linspace(-1000, -200000, 1000)
 # mu_list = [1e-26, 5e-26, 1e-25, 5e-25, 1e-24, 5e-24]
 colours = ["firebrick", "hotpink", "darkviolet", "deepskyblue", "turquoise", "forestgreen"]
-data_dict_jit = {"t": [], "J": [], "G": [], "Pi": [], "phi_p": []}
-latex_labels = ["$J$", "$G$ [Pa]", "$\\Pi$", "$\\phi_{p}$"]
+data_dict_jit = {"t": [], "J": [], "G": [], "Pi": [], "phi_p": [], "m": [], "a": []}
+latex_labels = ["$J$", "$G$ [Pa]", "$\\Pi$", "$\\phi_{p}$", "$m$", "$a$"]
 for i, alpha in enumerate(alpha_list):
     print(f"Iteration: {i}")
     params["phys"]["sigma_plus"] = [sigma_type, alpha]

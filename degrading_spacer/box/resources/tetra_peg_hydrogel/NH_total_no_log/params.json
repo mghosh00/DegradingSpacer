@@ -1,0 +1,69 @@
+{
+  "type": "tetra-PEG",
+  "comp": {
+    "delta_t": 0.05,
+    "N_time": 700
+  },
+  "phys": {
+    "sigma_plus": [
+      "w", -1000
+    ],
+    "T": 310,
+    "chi": [
+      0.45, 0.0
+    ],
+    "k": 6.96e-13,
+    "h": 5e10,
+    "r_deg": 1.0,
+    "const_law": "NH_total_no_log",
+    "mu_eff_": 1e-24,
+    "rho_p": 1300
+  },
+  "ics": {
+    "dimensions": [
+      0.011, 0.008333, 0.037
+    ],
+    "a_0": 0.017,
+    "beta_0": 1.0,
+    "G_d0": 26500,
+    "delta": 0.001,
+    "phi_p0": 0.1
+  },
+  "plotting": {
+    "figsize": [
+      10, 12
+    ],
+    "nrows": 4,
+    "xlabel": "$t$ [days]",
+    "outputs": [
+      "zeta",
+      "lambda_ex",
+      "phi",
+      "G",
+      "f",
+      "J",
+      "w",
+      "sigma"
+    ],
+    "colours": [
+      "darkviolet",
+      "darkgoldenrod",
+      "forestgreen",
+      "deepskyblue",
+      "firebrick",
+      "hotpink",
+      "darkorange",
+      "turquoise"
+    ],
+    "ylabels": [
+      "$\\zeta$",
+      "$\\lambda_x^e$",
+      "$\\phi$",
+      "$G$ [Pa]",
+      "$f$",
+      "$J$",
+      "$w$ [m]",
+      "$\\sigma$ [Pa]"
+    ]
+  }
+}

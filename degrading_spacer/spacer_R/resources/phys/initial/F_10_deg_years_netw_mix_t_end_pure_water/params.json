@@ -1,0 +1,43 @@
+{
+  "trial": "spacer_initial",
+  "comp": {
+    "delta_tau": 0.0001,
+    "N_time": 602,
+    "_N_time": 6,
+    "N_R": 400,
+    "log_time": "True",
+    "t(tau)": "2e-5 * (exp(250 * tau) - 1) < std::log(3) - 0.2 ? 2e-5 * (exp(250 * tau) - 1): std::log(3) - 9378 * exp(-250 * tau)",
+    "t(tau": "2e-5 * (exp(250 * tau) - 1)",
+    "t(tau ": "tau",
+    "log_tol": 1e-5
+  },
+  "phys": {
+    "L": 0.011,
+    "A": 0.017,
+    "v_w": 3.00e-29,
+    "v_m": 6.65e-29,
+    "k": 6.96e-15,
+    "h": 7.98e9,
+    "D_w": 1e-8,
+    "D_m": 1e-6,
+    "mu_w_eff": 0,
+    "k_B": 1.38e-23,
+    "T": 310,
+    "chi_0": 0.45,
+    "r_deg": 1.0,
+    "rho_p": 1300,
+    "N": 100
+  },
+  "ibcs": {
+    "beta_0": 1.0,
+    "G_0": 12300,
+    "phi_n0": 0.2,
+    "phi_m0": 0.0,
+    "F_0": 10,
+    "mu_w_ext": "bc"
+  },
+  "extra_terms": {
+    "network_mixing": 1.0,
+    "C_w_deg": 0.0
+  }
+}

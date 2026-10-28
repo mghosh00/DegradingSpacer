@@ -256,8 +256,8 @@ class Simulation:
         P1 = FiniteElement("CG", self.mesh.ufl_cell(), 1)
         P0 = FiniteElement("R", self.mesh.ufl_cell(), 0)
 
-        # For vars phi_w, phi_m, zeta, J, p, mu_w
-        element = MixedElement([P1, P1, P1, P1, P1, P1])
+        # For vars phi_w, phi_m, zeta, J, p, mu_w, u_s
+        element = MixedElement([P1, P1, P1, P1, P1, P1, P1])
         self.V = FunctionSpace(self.mesh, element)
 
     def initialise_timesteps(self):
@@ -286,41 +286,38 @@ class Simulation:
                     for f in fns]
         return tuple([mesh_array] + f_arrays)
 
-    def X_t_to_x_t(self, _J: np.array, *_quantities: Quantity):
-        """Change the quantity from (X, t) coordinates to (x, t) where
-        x = J(X, t) * X + 1 - J(X, t). We also fit onto the new mesh, which
-        will involve some interpolation.
+    def X_t_to_x_t(self, _x: np.array, *_quantities: Quantity):
+        """Change the quantity from (X, t) coordinates to (x, t). We also fit onto #
+        the new mesh, which will involve some interpolation.
 
-        :param _J: The Jacobian J(X, t).
+        :param _x: The Eulerian coordinate, x.
         :param _quantities: A tuple of quantities in (X, t) coordinates (np array).
         :return: The new tuple of arrays in (x, t) coordinates.
         """
-        x = _J * self.X_arr + 1 - _J
-        f_part_list = []
+        f_x_list = []
         for quantity in _quantities:
             _, _f = self.fenics_to_numpy(quantity.f)
             # How many points there are in the (x, t) domain
-            N_part = self.N_x - int((1-_J[0]) * self.N_x)
-            # Shrink region to [0, 1] (using transformation) and interpolate onto
-            # only the left part of the grid
-            f_part = np.interp(np.linspace(0, 1, N_part + 1),
-                               np.linspace(0, 1, self.N_x + 1),
-                               _f)
+            N_part = self.N_x - int(_x[0] * self.N_x)
             # Fill the left of array with NaNs if domain has been compressed
             if self.N_x - N_part >= 0:
-                f_part = np.concatenate([np.full(self.N_x - N_part, np.nan), f_part])
+                # Shrink region to [0, 1] (using transformation) and interpolate onto
+                # only the left part of the grid
+                f_x = np.interp(self.X_arr, _x, _f)
+                f_x[:self.N_x - N_part] = np.nan
                 quantity.plotting_mesh = np.linspace(0, 1, self.N_x + 1)
             # Else, if domain has expanded, we must change the mesh
             else:
                 dx = 1 / self.N_x
                 N_neg = N_part - self.N_x
                 plotting_mesh = np.linspace(- N_neg * dx, 1, self.N_x + N_neg + 1)
+                f_x = np.interp(plotting_mesh, _x, _f)
                 # Update the fixed mesh of the quantity
                 quantity.plotting_mesh = plotting_mesh
 
-            f_part_list.append(f_part)
+            f_x_list.append(f_x)
 
-        return tuple(f_part_list)
+        return tuple(f_x_list)
 
     def initialise_quantities(self):
         """
@@ -333,14 +330,17 @@ class Simulation:
         eta_J = Quantity("$J$", "Greens", 3, self.mesh, log=True)
         p = Quantity("$p$", "Oranges", 4, self.mesh)
         mu_w = Quantity("$\\mu_w$", "YlOrBr", 5, self.mesh)
+        u_s = Quantity("$u_s$", "plasma", 6, self.mesh)
         # These quantities are just for plotting purposes
-        phi_n = Quantity("$\\phi_{n}$", "RdPu", 6, self.mesh)
-        G = Quantity("$G(\\zeta)$", "Purples", 7, self.mesh)
-        mu_m = Quantity("$\\mu_m$", "Greys", 8, self.mesh)
+        phi_n = Quantity("$\\phi_{n}$", "RdPu", 7, self.mesh)
+        G = Quantity("$G(\\zeta)$", "Purples", 8, self.mesh)
+        mu_m = Quantity("$\\mu_m$", "Greys", 9, self.mesh)
+        x = Quantity("$x$", "viridis", 10, self.mesh)
+        C_w = Quantity("$C_w$", "cividis", 11, self.mesh)
         self.quantities = {"phi_w": eta_w, "phi_m": phi_m, "zeta": zeta, "J": eta_J, "p": p,
-                           "mu_w": mu_w, "phi_n": phi_n, "G": G, "mu_m": mu_m}
+                           "mu_w": mu_w, "u_s": u_s, "phi_n": phi_n, "G": G, "mu_m": mu_m, "x": x, "C_w": C_w}
         q_names_plotting = list(self.quantities.keys())
-        q_names_solving = q_names_plotting[:-3]
+        q_names_solving = q_names_plotting[:self.num_quants]
         # Set up the functions from the joint space
         test_functions = TestFunctions(self.V)
         self.test_fn_dict = {q_names_solving[i]: test_functions[i] for i in range(self.num_quants)}
@@ -366,13 +366,15 @@ class Simulation:
         # G is initially spatially uniform
         G.f = np.full(self.N_x + 1, 1)
         mu_m.f = np.full(self.N_x + 1, np.nan)
+        x.f = self.X_arr
+        C_w.f = np.full(self.N_x + 1, 1 - self.phi_n0_num - self.phi_m0_num)
 
     def create_initial_conditions(self):
         """Sets up the initial conditions of the simulation.
 
         :return: A FEniCS function containing the initial conditions.
         """
-        ics = ("eta_w0", "phi_m0", "0.0", "0.0", "- sigma_l", "mu_w0")
+        ics = ("eta_w0", "phi_m0", "0.0", "0.0", "- sigma_l", "mu_w0", "0.0")
         return Expression(ics, degree=1, eta_w0=np.log(1 - self.phi_n0_num - self.phi_m0_num), phi_m0=self.phi_m0,
                           sigma_l=self.sigma_l, mu_w0=self.mu_wl_num)
 
@@ -436,11 +438,17 @@ class Simulation:
 
         zeta = self.quantities["zeta"]
 
+        # Monomer sink on the left
         bc_left_phi_m = DirichletBC(self.V.sub(1), 0.0, self.markers, 1)
         bcs.append(bc_left_phi_m)
 
+        # Matching water chemical potential to IC on left
         bc_left_mu_w = DirichletBC(self.V.sub(5), self.mu_wl_num, self.markers, 1)
         bcs.append(bc_left_mu_w)
+
+        # No displacement at right edge
+        bc_right_u_s = DirichletBC(self.V.sub(6), 0.0, self.markers, 2)
+        bcs.append(bc_right_u_s)
 
         self.bcs = bcs
 
@@ -462,7 +470,7 @@ class Simulation:
         _mu_m_arr = (self.G_0_hat_num * _p_arr / self.v_hat_num + np.log(_phi_m_arr) + 1 - _phi_m_arr -
                      _phi_w_arr / self.v_hat_num * (1 + self.chi_0_num * (1 - _phi_w_arr)))
         if self.network_mixing:
-            _mu_w_arr -= (1 - _phi_w_arr - _phi_m_arr) / (self.N_num * self.v_hat_num)
+            _mu_m_arr -= (1 - _phi_w_arr - _phi_m_arr) / (self.N_num * self.v_hat_num)
         return _mu_w_arr, _mu_m_arr
 
     def calculate_a(self, _eta_J):
@@ -479,7 +487,7 @@ class Simulation:
         self.short_quants = short_quants
         self.plotting_quants = [self.quantities[short_quants[i]] for i in range(len(short_quants))]
         self.fig, axs = plt.subplots(nrows=nrows, ncols=ncols, figsize=(8 * ncols, (10 * nrows)/3), sharex=True)
-        plt.subplots_adjust(wspace=0.1 * (ncols - 1))
+        plt.subplots_adjust(wspace=0.1 * (ncols - 0.5))
         if ncols != 1:
             axs_list = [axs[i][j] for j in range(ncols) for i in range(nrows)]
         else:
@@ -501,9 +509,10 @@ class Simulation:
 
         :return: The weak form object.
         """
-        eta_w, phi_m, zeta, eta_J, p, mu_w = (self.quantities["phi_w"], self.quantities["phi_m"],
-                                              self.quantities["zeta"], self.quantities["J"],
-                                              self.quantities["p"], self.quantities["mu_w"])
+        eta_w, phi_m, zeta, eta_J, p, mu_w, u_s = (self.quantities["phi_w"], self.quantities["phi_m"],
+                                                   self.quantities["zeta"], self.quantities["J"],
+                                                   self.quantities["p"], self.quantities["mu_w"],
+                                                   self.quantities["u_s"])
         # define the time derivatives
         deta_w_dt = (eta_w.u - eta_w.u_old) / self.delta_t
         dphi_m_dt = (phi_m.u - phi_m.u_old) / self.delta_t
@@ -568,7 +577,7 @@ class Simulation:
                             self.gamma * (ln(phi_m.u + self.log_tol) + 1) * df_vol_dzeta +
                             self.gamma / self.v_hat * self.G_0_hat * dG_dzeta / 2 * (exp(2 * eta_J.u) - 1 - 2 * eta_J.u)) * zeta.v * dx
             if self.network_mixing:
-                Fun_zeta = Fun_zeta - self.gamma / (self.N * self.v_hat) * (ln(1 - phi_w.u - phi_m.u) + 1) * df_vol_dzeta * zeta.v * dx
+                Fun_zeta = Fun_zeta - self.gamma / (self.N * self.v_hat) * (ln(1 - exp(eta_w.u) - phi_m.u + self.log_tol) + 1) * df_vol_dzeta * zeta.v * dx
         else:
             Fun_zeta = dzeta_dt * zeta.v * dx
         # Fun_zeta = (dzeta_dt - 1 + zeta.u -
@@ -588,9 +597,14 @@ class Simulation:
         # Weak form for the water volume fraction (algebraic equation)
         Fun_phi_w = (mu_w.u - self.G_0_hat * p.u - eta_w.u -
                      (1 - exp(eta_w.u)) * (1 + self.chi_0 * (1 - exp(eta_w.u))) + self.v_hat * phi_m.u) * eta_w.v * dx
+        if self.network_mixing:
+            Fun_phi_w = Fun_phi_w + (1 - exp(eta_w.u) - phi_m.u) / self.N * eta_w.v * dx
+
+        # Weak form for the displacement
+        Fun_u_s = (exp(eta_J.u) - u_s.u.dx(0) - 1) * u_s.v * dx
 
         # Combining the weak forms
-        Fun = Fun_mu_w + Fun_phi_m + Fun_zeta + Fun_J + Fun_p + Fun_phi_w
+        Fun = Fun_mu_w + Fun_phi_m + Fun_zeta + Fun_J + Fun_p + Fun_phi_w + Fun_u_s
         return Fun
 
     def solve(self, t1_solns: dict = None, p_and_b: bool = False):
@@ -598,11 +612,12 @@ class Simulation:
         """
 
         # Get quantities and set up some lists
-        eta_w, phi_m, zeta, eta_J, p, mu_w, phi_n, G, mu_m = (self.quantities["phi_w"], self.quantities["phi_m"],
-                                                              self.quantities["zeta"], self.quantities["J"],
-                                                              self.quantities["p"], self.quantities["mu_w"],
-                                                              self.quantities["phi_n"], self.quantities["G"],
-                                                              self.quantities["mu_m"])
+        eta_w, phi_m, zeta, eta_J, p, mu_w, u_s, x, phi_n, G, mu_m, C_w = (self.quantities["phi_w"], self.quantities["phi_m"],
+                                                                        self.quantities["zeta"], self.quantities["J"],
+                                                                        self.quantities["p"], self.quantities["mu_w"],
+                                                                        self.quantities["u_s"], self.quantities["x"],
+                                                                        self.quantities["phi_n"], self.quantities["G"],
+                                                                        self.quantities["mu_m"], self.quantities["C_w"])
         t_list = [float(self.t(0.0))]
         # Lists of averages to record (phi_w_avg, phi_m_avg, J_avg, G_avg)
         avgs_dict = {"phi_w": [eta_w.get_average()], "phi_m": [phi_m.get_average()],
@@ -633,8 +648,9 @@ class Simulation:
 
             # Solve
             solver.solve()
-            eta_w.f, phi_m.f, zeta.f, eta_J.f, p.f, mu_w.f = self.w.split(deepcopy=True)
-            _, eta_w_arr, phi_m_arr, eta_J_arr, zeta_arr = self.fenics_to_numpy(eta_w.f, phi_m.f, eta_J.f, zeta.f)
+            eta_w.f, phi_m.f, zeta.f, eta_J.f, p.f, mu_w.f, u_s.f = self.w.split(deepcopy=True)
+            _, eta_w_arr, phi_m_arr, eta_J_arr, zeta_arr, u_s_arr = self.fenics_to_numpy(eta_w.f, phi_m.f, eta_J.f,
+                                                                                         zeta.f, u_s.f)
             phi_w_arr, J_arr = np.exp(eta_w_arr), np.exp(eta_J_arr)
             phi_w_l_list.append(float(phi_w_arr[0]))
             a_list.append(self.calculate_a(eta_J))
@@ -648,6 +664,8 @@ class Simulation:
             G_arr = self.compute_G(zeta_arr)
             G.f = G_arr
             _, mu_m.f = self.calculate_mus(phi_w_arr, phi_m.f, p.f, zeta.f)
+            C_w.f = J_arr * phi_w_arr
+            x.f = u_s_arr + self.X_arr
 
             # Record various averages
             avgs_dict["phi_w"].append(eta_w.get_average())
@@ -659,8 +677,9 @@ class Simulation:
 
             # Change coordinates onto the fixed domain for plotting
             (eta_w.plotting_f, phi_m.plotting_f, zeta.plotting_f, eta_J.plotting_f,
-             p.plotting_f, phi_n.plotting_f, G.plotting_f, mu_w.plotting_f, mu_m.plotting_f) = self.X_t_to_x_t(J_arr, eta_w, phi_m,
-                                                                                             zeta, eta_J, p, phi_n, G, mu_w, mu_m)
+             p.plotting_f, phi_n.plotting_f, G.plotting_f, mu_w.plotting_f, mu_m.plotting_f,
+             C_w.plotting_f, u_s.plotting_f, x.plotting_f) = self.X_t_to_x_t(x.f, eta_w, phi_m, zeta,
+                                                                             eta_J, p, phi_n, G, mu_w, mu_m, C_w, u_s, x)
 
             # plot at the current timepoint if needed
             G_min = np.min(G_arr)
@@ -676,7 +695,7 @@ class Simulation:
                                          plot_coord=self.plot_coord)
                 break
 
-            if (n + 1) % self.plotting_freq == 0:
+            if (n + 1) % self.plotting_freq == 0 or n + 1 == self.N_time:
                 Quantity.plot_quantities(self.plotting_quants, self.norm, self.t_fl, self.saving,
                                          plot_coord=self.plot_coord)
 

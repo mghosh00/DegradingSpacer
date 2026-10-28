@@ -1,0 +1,38 @@
+{
+  "trial": "spacer_initial",
+  "comp": {
+    "delta_tau": 0.0001,
+    "N_time": 20,
+    "N_X": 20,
+    "N_R": 30,
+    "log_time": "False",
+    "t(tau": "2e-1 * (exp(250 * tau) - 1)",
+    "t(tau)": "tau * 100",
+    "log_tol": 1e-5
+  },
+  "phys": {
+    "L": 0.011,
+    "A": 0.017,
+    "v_w": 3.00e-29,
+    "v_m": 6.65e-29,
+    "k": 6.96e-13,
+    "h": 7.98e9,
+    "D_w": 1e-9,
+    "D_m": 1e-10,
+    "mu_w_eff": -1e-24,
+    "k_B": 1.38e-23,
+    "T": 310,
+    "chi_0": 0.45,
+    "r_deg": 1.0,
+    "rho_p": 1300,
+    "X_diffusion": 1.0
+  },
+  "ibcs": {
+    "beta_0": 1.0,
+    "G_0": 12300,
+    "phi_n0": 0.1,
+    "phi_m0": 0.0,
+    "alpha": 0,
+    "mu_w_ext": "pf"
+  }
+}
